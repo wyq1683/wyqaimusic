@@ -323,6 +323,41 @@
     return lines;
   }
 
+  /* 副歌识别（启发式）。
+   * 没有音源会给「哪段是副歌」，但副歌的本质就是「同一段词反复唱」。
+   * 所以：规整化后重复出现（>=2 次）且长度 >= 6 的行标记为副歌。
+   * 两个保护：
+   *  ① 太短的歌词（<8 行）不判断，免得把两句重复当副歌
+   *  ② 标记比例超过 55% 就全部撤销 —— 整首都标等于整首都在动，
+   *     副歌就不再特别（调研里反复强调的「动效是点睛不是全程」）
+   */
+  function markChorus(lines) {
+    if (!lines || lines.length < 8) return lines;
+    const norm = (s) =>
+      String(s || "")
+        .replace(/<span class='lyric-trans'>[\s\S]*?<\/span>/g, "")
+        .replace(/[\s，。！？、；：,.!?;:'"“”‘’（）()\[\]—-]/g, "")
+        .toLowerCase();
+
+    const counts = Object.create(null);
+    lines.forEach((l) => {
+      const k = norm(l.text);
+      if (k.length >= 6) counts[k] = (counts[k] || 0) + 1;
+    });
+
+    let marked = 0;
+    lines.forEach((l) => {
+      const k = norm(l.text);
+      if (k.length >= 6 && counts[k] >= 2) { l.chorus = true; marked++; }
+      else delete l.chorus;
+    });
+
+    if (marked > lines.length * 0.65) {
+      lines.forEach((l) => { delete l.chorus; });
+    }
+    return lines;
+  }
+
   // 网易云逐字歌词（yrc）：每行 [行起ms,行长ms]字(字起ms,字长ms,标志)文本
   // 字时间是绝对秒。返回 [{t, text, words:[{text,start,end}], trans?}]
   function parseYrc(yrc, tlyric) {
@@ -451,7 +486,7 @@
       // 竞态：慢的那首歌词可能在新歌之后才回来，直接覆盖会把歌词张冠李戴。
       // 已切走就当作「这条链路有结果」返回 true，不再继续试其它源。
       if (state.current && state.current.id !== song.id) return true;
-      state.lyrics = lines;
+      state.lyrics = markChorus(lines);
       state.lyricSource = source;
       bus.emit("player:lyric", lines);
       return true;
@@ -576,6 +611,6 @@
     play, pause, toggle, next, prev, seekTo,
     playList, playAt, setQueue, queueList, currentSong,
     setVolume, toggleMute, setBoost, toggleShuffle, cycleRepeat,
-    loadSong, fetchLyrics, updateMediaSession, getSpectrum,
+    loadSong, fetchLyrics, updateMediaSession, getSpectrum, markChorus,
   };
 })(window);

@@ -693,6 +693,42 @@
   function wirePlayerBar() {
     const P = global.App.Player;
 
+    /* ---------------- 播放条上滑展开（Spotify 肌肉记忆） ----------------
+     * 只响应「从播放条空白区往上拖」，避开按钮和进度条：
+     * 那些地方本来就有点击/拖拽语义，抢了会互相打架。 */
+    (function wireBarSwipeUp() {
+      const bar = $("#playerBar");
+      if (!bar) return;
+      let sy = 0, active = false, moved = false, captured = false, pid = null;
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        // 封面本身是个 button（点击=进播放页），但从它上滑的意图相同，
+        // 所以放行；只排除真正的控制键（播放/上下首/收藏/进度条）。
+        if (!e.target.closest(".pb-cover") && e.target.closest("button, input, [role='button']")) return;
+        active = true; moved = false; captured = false; sy = e.clientY; pid = e.pointerId;
+      });
+      bar.addEventListener("pointermove", (e) => {
+        if (!active) return;
+        const dy = e.clientY - sy;
+        if (dy < -12) moved = true;
+        // 确认在上滑才捕获：pointerdown 时捕获会把 click 的 target 改成 bar，
+        // 点封面就进不去播放页了（实测踩到）。上滑 12px 时指针还在条内，来得及。
+        if (moved && !captured) {
+          captured = true;
+          try { bar.setPointerCapture(pid); } catch (err) { /* 忽略 */ }
+        }
+        if (dy < -56) {
+          active = false;
+          const art = $("#pbCoverImg");
+          // 和点封面一样走共享元素转场，封面"长上去"而不是整页淡入
+          global.App.Router.morphTo("/now-playing", art);
+        }
+      });
+      const end = () => { active = false; };
+      bar.addEventListener("pointerup", end);
+      bar.addEventListener("pointercancel", end);
+    })();
+
     $("#btnPlay").addEventListener("click", () => P.toggle());
     $("#btnNext").addEventListener("click", () => P.next(false));
     $("#btnPrev").addEventListener("click", () => P.prev());
@@ -1049,6 +1085,62 @@
     }));
   }
 
+  /* 队列项左滑删除。
+   * 委托绑在容器上（列表每次重建，绑在项上会失效），用 data 标记避免重复绑定。
+   * 竖向让位给列表滚动：|dx| 必须大于 |dy| * 1.3 才接管。 */
+  function wireQueueSwipe(pane, removeAt) {
+    if (!pane || pane.dataset.swipeWired === "1") return;
+    pane.dataset.swipeWired = "1";
+
+    let item = null, sx = 0, sy = 0, dx = 0, axis = null, pid = null;
+
+    pane.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (e.target.closest("button, input")) return;
+      const el = e.target.closest(".q-item");
+      if (!el) return;
+      item = el; sx = e.clientX; sy = e.clientY; dx = 0; axis = null; pid = e.pointerId;
+    });
+
+    pane.addEventListener("pointermove", (e) => {
+      if (!item) return;
+      const mx = e.clientX - sx, my = e.clientY - sy;
+      if (!axis) {
+        if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+        if (Math.abs(mx) > Math.abs(my) * 1.3) {
+          axis = "x";
+          try { item.setPointerCapture(pid); } catch (err) { /* 忽略 */ }
+          item.style.transition = "none";
+        } else {
+          item = null;   // 竖向滑动：交给列表滚动
+          return;
+        }
+      }
+      dx = Math.min(0, mx);   // 只允许左滑
+      item.style.transform = "translateX(" + dx + "px)";
+      item.style.opacity = String(Math.max(0.25, 1 + dx / 260));
+    });
+
+    const finish = () => {
+      if (!item) return;
+      const el = item, delta = dx;
+      item = null; axis = null;
+      el.style.transition = "transform 220ms cubic-bezier(.22,1,.36,1), opacity 200ms ease";
+      if (delta < -64) {
+        el.style.transform = "translateX(-110%)";
+        el.style.opacity = "0";
+        const idx = parseInt(el.dataset.qidx, 10);
+        setTimeout(() => removeAt(idx), 190);
+      } else {
+        el.style.transform = "";
+        el.style.opacity = "";
+        setTimeout(() => { el.style.transition = ""; }, 240);
+      }
+    };
+    pane.addEventListener("pointerup", finish);
+    pane.addEventListener("pointercancel", finish);
+  }
+
   function renderQueuePane() {
     const pane = $("#drawerQueue");
     const P = global.App.Player;
@@ -1097,27 +1189,33 @@
         global.App.Player.playAt(parseInt(item.dataset.qidx, 10));
       })
     );
+    // 抽成函数：点 × 和左滑删除共用同一条路径（同样的撤销快照）
+    function removeAt(i) {
+      const snap = { q: global.App.Player.queueList(), idx: global.App.Player.state.index };
+      const gone = snap.q[i] ? D.get(snap.q[i]) : null;
+      const qq = snap.q.slice();
+      qq.splice(i, 1);
+      global.App.Player.setQueue(qq, i < snap.idx ? snap.idx - 1 : snap.idx);
+      renderQueuePane();
+      snackbar({
+        text: "已移除「" + (gone ? gone.title : "歌曲") + "」",
+        action: "撤销",
+        duration: 8000,
+        onAction: () => {
+          global.App.Player.setQueue(snap.q, snap.idx);
+          renderQueuePane();
+        },
+      });
+    }
+
     $$("[data-qrm]", pane).forEach((b) =>
       b.addEventListener("click", (e) => {
         e.stopPropagation();
-        const i = parseInt(b.dataset.qrm, 10);
-        const snap = { q: global.App.Player.queueList(), idx: global.App.Player.state.index };
-        const gone = snap.q[i] ? D.get(snap.q[i]) : null;
-        const qq = snap.q.slice();
-        qq.splice(i, 1);
-        global.App.Player.setQueue(qq, i < snap.idx ? snap.idx - 1 : snap.idx);
-        renderQueuePane();
-        snackbar({
-          text: "已移除「" + (gone ? gone.title : "歌曲") + "」",
-          action: "撤销",
-          duration: 8000,
-          onAction: () => {
-            global.App.Player.setQueue(snap.q, snap.idx);
-            renderQueuePane();
-          },
-        });
+        removeAt(parseInt(b.dataset.qrm, 10));
       })
     );
+
+    wireQueueSwipe(pane, removeAt);
   }
 
   function renderLyricPane() {
@@ -1130,7 +1228,7 @@
     }
     pane.innerHTML =
       '<div class="np-lyrics" id="drawerLyricScroll" style="height:100%;padding:24% 6px">' +
-      lyrics.map((l, i) => '<div class="lyric-line" data-li="' + i + '">' + l.text + "</div>").join("") +
+      lyrics.map((l, i) => '<div class="lyric-line' + (l.chorus ? " is-chorus" : "") + '" data-li="' + i + '">' + l.text + "</div>").join("") +
       "</div>";
   }
 

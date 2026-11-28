@@ -157,7 +157,7 @@
 
   // 单一版本号来源：侧栏、设置页、更新公告都读它。
   // 每次发版改这里 + index.html 的缓存戳。
-  const VERSION = "2.8.4";
+  const VERSION = "2.8.5";
 
   function read(key, fallback) {
     try {
@@ -709,6 +709,7 @@
     bgImage: "",           // 自定义背景（压缩后的 dataURL）
     sidebarMini: false,
     island: true,          // 顶部「灵动岛」播放胶囊（封面 + 频谱 + 一键切歌）
+    lockBg: false,         // 沉浸背景锁定深色（护眼）：只让强调色跟封面，背景不跟着变亮
     lyricMode: "fade",     // 歌词动效：fade 整行渐显 | karaoke 逐字卡拉OK | tilt 倾斜浮现 | pulse 脉冲呼吸 | arc 弧线卷轴 | bubble 气泡对话 | type 逐字打字
   };
   function getSettings() {
@@ -723,6 +724,9 @@
   function applySettings(s) {
     document.body.dataset.theme = s.theme;
     document.body.classList.toggle("sb-mini", !!s.sidebarMini);
+    // 亮色封面在暗环境里会整屏发白（Apple Music 的自适应背景就被吐槽过这点），
+    // 这个开关把沉浸背景压回去，只保留强调色跟随。
+    document.body.classList.toggle("lock-bg", !!s.lockBg);
     // 玻璃质感档位 + 不透明度旋钮（js/glass.js 会据此重算所有 --ad-* 变量）
     if (global.App.Glass) {
       global.App.Glass.setStyle(s.glassStyle || "mid", typeof s.glass === "number" ? s.glass : 50);

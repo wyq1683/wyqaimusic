@@ -1430,7 +1430,9 @@
         } else {
           inner = l.text;
         }
-        return '<div class="lyric-line" data-li="' + i + '">' + inner + "</div>";
+        // 副歌行单独打标：字号和亮度略提，让「情绪高点」在视觉上有变化。
+        // 只提一档，不做动效 —— 全程都在动的话副歌就不特别了。
+        return '<div class="lyric-line' + (l.chorus ? " is-chorus" : "") + '" data-li="' + i + '">' + inner + "</div>";
       }).join("");
       pane.innerHTML = '<div class="np-lyrics np-lyrics--' + mode + '" id="npLyricScroll">' + html + "</div>";
       // 重新渲染后立刻对齐当前播放进度：否则要等下一次 lyricline 事件才高亮，
@@ -1528,7 +1530,7 @@
       expandBtn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (!(P().state.lyrics && P().state.lyrics.length)) {
-          toast("这首歌还没有歌词", "error");
+          UI().toast("这首歌还没有歌词", "error");
           return;
         }
         setLyricsFull(!npPageEl.classList.contains("lyrics-full"));
@@ -2009,6 +2011,9 @@
       '<div class="set-row"><div class="set-info"><div class="set-name">灵动岛</div><div class="set-desc">顶栏下方悬浮胶囊：显示正在播放的封面、歌名与实时频谱，点一下展开上/下一首与进度</div></div>' +
       '<div class="set-ctrl"><button class="switch' + (s.island !== false ? " on" : "") + '" id="stIsland" role="switch" aria-checked="' + (s.island !== false) + '" aria-label="灵动岛"></button></div></div>' +
 
+      '<div class="set-row"><div class="set-info"><div class="set-name">沉浸背景锁定深色</div><div class="set-desc">播放页背景不随封面变亮，只有主题强调色跟随。夜间或亮色封面刺眼时打开</div></div>' +
+      '<div class="set-ctrl"><button class="switch' + (s.lockBg ? " on" : "") + '" id="stLockBg" role="switch" aria-checked="' + !!s.lockBg + '" aria-label="沉浸背景锁定深色"></button></div></div>' +
+
       '<div class="set-row" style="display:block"><div class="set-info"><div class="set-name">背景</div><div class="set-desc">极光 / 8 组渐变 / 上传自己的图片</div></div>' +
       '<div class="bg-picker" id="stBgs">' +
       bgPresetBtn("aurora", "极光", "", s.bgPreset) +
@@ -2246,6 +2251,13 @@
     const wnBtn = $("#stWhatsNew", el);
     if (wnBtn) wnBtn.addEventListener("click", () => {
       if (global.App.WhatsNew) global.App.WhatsNew.openLatest();
+    });
+    const lockSw = $("#stLockBg", el);
+    if (lockSw) lockSw.addEventListener("click", () => {
+      const on = !C.getSettings().lockBg;
+      C.saveSettings({ lockBg: on });
+      lockSw.classList.toggle("on", on);
+      lockSw.setAttribute("aria-checked", on);
     });
     const islSw = $("#stIsland", el);
     if (islSw) islSw.addEventListener("click", () => {

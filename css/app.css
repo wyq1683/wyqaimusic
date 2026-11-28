@@ -3369,3 +3369,60 @@ body[data-np="1"].has-snack .toast-wrap { bottom: calc(86px + var(--safe-b)); }
 /* 展开按钮在没有歌词时禁用（常驻但降权，避免"点不动"的困惑） */
 .np-expand.is-empty { opacity: 0.4; cursor: not-allowed; }
 .np-expand.is-empty:hover { background: var(--glass-card); color: var(--text-3); }
+
+/* ==================== 22. 副歌情绪放大 ====================
+   来自调研里的「情绪弧线」原则：主歌克制、副歌抬高、桥段变化。
+   但只提一档，不加动效 —— 整首都在动等于没动，副歌就不再特别。
+   判定在 player.js 的 markChorus()：重复出现（>=2 次）的长句。 */
+.lyric-line.is-chorus {
+  /* 必须用 rem：em 的基准是父级 .np-lyrics，不是 .lyric-line 自己的 size，
+     实测只放大 1.7%，肉眼看不出来。普通行 1.02rem → 副歌 1.10rem（+7.8%）。 */
+  font-size: 1.10rem;
+  letter-spacing: 0.012em;
+  line-height: 1.55;
+}
+.lyric-line.is-chorus:not(.active) {
+  /* 非活跃的副歌行也比普通行亮一档，整段副歌"体量"看起来更厚 */
+  color: var(--text-2);
+}
+.lyric-line.is-chorus.active {
+  font-size: 1.22rem;   /* 普通活跃 1.16rem */
+  font-weight: 800;
+}
+/* 展开态的基础字号是 .np-page.lyrics-full .lyric-line（3 个选择器），
+   优先级高于 .lyric-line.is-chorus，必须显式补回来，否则副歌字号被吃掉。 */
+.np-page.lyrics-full .lyric-line.is-chorus { font-size: 1.28rem; }   /* 展开普通 1.16rem */
+.np-page.lyrics-full .lyric-line.is-chorus.active { font-size: 1.42rem; }
+/* 逐字模式下字号被单独定过，副歌要覆盖回来 */
+.np-lyrics--karaoke .lyric-line.is-chorus.active,
+.np-lyrics--type .lyric-line.is-chorus.active { font-size: 1.18em; }
+.np-lyrics--karaoke .lyric-line.is-chorus:not(.active) { color: var(--text-2); }
+
+/* 播放条：接管竖向手势（上滑展开）。不设 touch-action 的话浏览器会把竖向手势
+   当成页面滚动，pointermove 直接被 cancel，手势永远触发不了。 */
+.player-bar { touch-action: none; }
+@media (min-width: 901px) {
+  /* 桌面用鼠标滚轮/点击即可，不需要拖拽，避免误触 */
+  .player-bar { touch-action: auto; }
+}
+
+/* 队列项左滑删除：pan-y 让列表本身还能竖向滚动，横向留给我们 */
+.q-item {
+  touch-action: pan-y;
+  will-change: transform;
+}
+
+/* ==================== 23. 沉浸背景锁定深色（护眼） ====================
+   背景图仍然参与，但压到几乎不可见；主色叠加层改成接近纯黑。
+   这样「封面取色」只影响强调色（按钮、进度条、歌词高亮），不会把整屏照亮。 */
+body.lock-bg .np-immerse::before {
+  filter: blur(72px) brightness(0.12) saturate(0.4);
+  opacity: 0.55;
+}
+body.lock-bg .np-immerse::after {
+  background:
+    linear-gradient(180deg, rgba(6,7,12,.72), rgba(6,7,12,.92)),
+    linear-gradient(150deg,
+      color-mix(in srgb, var(--im-from, var(--accent)) 8%, transparent),
+      color-mix(in srgb, var(--im-to, var(--accent)) 6%, transparent) 65%);
+}

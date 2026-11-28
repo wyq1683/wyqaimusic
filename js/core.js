@@ -147,6 +147,7 @@
     USERS: PREFIX + "users",
     SESSION: PREFIX + "session",
     PLAYS: PREFIX + "plays",
+    PLAY_LOG: PREFIX + "play_log",   // [{id, t}] 带时间的播放流水，报告用
     TOKEN: PREFIX + "token",
     UD: PREFIX + "ud_",          // 每用户数据（收藏/歌单/历史/资料）
     EXTERNAL: PREFIX + "external_songs",
@@ -157,7 +158,7 @@
 
   // 单一版本号来源：侧栏、设置页、更新公告都读它。
   // 每次发版改这里 + index.html 的缓存戳。
-  const VERSION = "2.8.5";
+  const VERSION = "2.9.0";
 
   function read(key, fallback) {
     try {
@@ -660,6 +661,22 @@
     const p = getPlays();
     p[songId] = (p[songId] || 0) + 1;
     write(K.PLAYS, p);
+    logPlay(songId);
+  }
+
+  /* ---------------- 播放流水（听歌报告的数据源） ----------------
+   * plays 只有累计次数、没有时间，算不出「本周」。这里单独记一条带时间戳的流水。
+   * 只保留最近 600 条：报告看的是一周，600 条足够，也不会撑爆 localStorage。 */
+  function logPlay(songId) {
+    if (!songId) return;
+    const arr = read(K.PLAY_LOG, []) || [];
+    arr.push({ id: songId, t: Date.now() });
+    if (arr.length > 600) arr.splice(0, arr.length - 600);
+    write(K.PLAY_LOG, arr);
+  }
+  function getPlayLog() {
+    const arr = read(K.PLAY_LOG, []);
+    return Array.isArray(arr) ? arr : [];
   }
 
   /* ==================== 社交 ==================== */
@@ -710,6 +727,7 @@
     sidebarMini: false,
     island: true,          // 顶部「灵动岛」播放胶囊（封面 + 频谱 + 一键切歌）
     lockBg: false,         // 沉浸背景锁定深色（护眼）：只让强调色跟封面，背景不跟着变亮
+    lyricFx: true,         // 歌词彩蛋（雪/沙/雨/星/火）：命中歌词关键词时放一次粒子
     lyricMode: "fade",     // 歌词动效：fade 整行渐显 | karaoke 逐字卡拉OK | tilt 倾斜浮现 | pulse 脉冲呼吸 | arc 弧线卷轴 | bubble 气泡对话 | type 逐字打字
   };
   function getSettings() {
@@ -1005,7 +1023,7 @@
     createPlaylist, importPlaylist, renamePlaylist, deletePlaylist, addToPlaylist,
     removeFromPlaylist, getPlaylists, getPlaylist,
     mergePlaylistSongs, dedupePlaylist, uniqIds, touchPlaylistSource, insertIntoPlaylist,
-    getPlays, bumpPlays,
+    getPlays, bumpPlays, getPlayLog, logPlay,
     social,
     getSearchHistory, addSearchHistory, clearSearchHistory,
     getSettings, saveSettings, applySettings, setAccent, applySongAccent,

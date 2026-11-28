@@ -3426,3 +3426,193 @@ body.lock-bg .np-immerse::after {
       color-mix(in srgb, var(--im-from, var(--accent)) 8%, transparent),
       color-mix(in srgb, var(--im-to, var(--accent)) 6%, transparent) 65%);
 }
+
+/* ==================== 24. 歌词粒子彩蛋 / 流星雨 ====================
+   canvas 覆盖在歌词区上方，不接指针事件（否则展开态点歌词收起会失效）。 */
+#npLyricPane { position: relative; }
+.lyric-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+  /* 和歌词区一致的上下渐隐，粒子不会在边缘"硬切"出现 */
+  mask-image: linear-gradient(180deg, transparent, #000 12%, #000 86%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 12%, #000 86%, transparent);
+}
+
+/* ==================== 25. 收藏页「封面展」 ====================
+   调研里鸿蒙版 QQ 音乐的「立体专辑视图」：收藏不再是一排列表，
+   而是封面陈列。桌面 hover 抬起带轻微 3D 倾斜，手机按住有反馈。 */
+.cover-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 18px 14px;
+  padding: 6px 0 10px;
+  perspective: 900px;
+}
+.cover-tile {
+  min-width: 0;
+  cursor: pointer;
+  transform-style: preserve-3d;
+}
+.ct-art {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--glass-card);
+  box-shadow: 0 8px 22px -14px rgba(0, 0, 0, 0.9);
+  transition: transform 0.34s var(--ease-spring), box-shadow 0.34s ease;
+  transform: translateZ(0);
+}
+.ct-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 没有封面时用 emoji 占位，要居中且够大，否则会缩在角上 */
+.ct-art { display: grid; place-items: center; font-size: 2rem; }
+.ct-artist, .ct-title { padding: 0 2px; }
+.ct-title {
+  margin-top: 9px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.ct-artist {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+/* 悬停：抬起 + 一点点向里倾倒，像从架子上取出来 */
+.cover-tile:hover .ct-art {
+  transform: translateY(-7px) rotateX(5deg) scale(1.025);
+  box-shadow: 0 24px 44px -20px rgba(0, 0, 0, 0.9);
+}
+.cover-tile:hover .ct-title { color: var(--accent-text); }
+.cover-tile:active .ct-art { transform: translateY(-2px) scale(0.985); }
+
+/* 手机：3 列，去掉 3D（触摸没有 hover，倾斜会显得脏） */
+@media (max-width: 640px) {
+  .cover-wall { grid-template-columns: repeat(3, 1fr); gap: 14px 10px; perspective: none; }
+  .cover-tile:hover .ct-art { transform: none; box-shadow: 0 8px 22px -14px rgba(0, 0, 0, 0.9); }
+  .ct-title { font-size: 0.78rem; }
+}
+
+/* ==================== 26. 听歌报告 ==================== */
+.rp-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 26px;
+}
+.rp-stat {
+  background: var(--glass-card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  padding: 14px 10px;
+  text-align: center;
+  min-width: 0;
+}
+.rp-stat b {
+  display: block;
+  font-family: var(--font-num);
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rp-stat span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+
+/* 7 天柱状：高度用百分比，父级固定 140px 才有参照 */
+.rp-bars {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  height: 150px;
+  padding: 10px 6px 0;
+}
+.rp-bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.rp-bar-in {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.rp-bar-in i {
+  display: block;
+  width: 100%;
+  min-height: 3px;
+  border-radius: 6px 6px 3px 3px;
+  background: linear-gradient(180deg, var(--accent), color-mix(in srgb, var(--accent) 45%, transparent));
+  transition: height 0.5s var(--ease-out);
+}
+.rp-bar.today .rp-bar-in i {
+  background: linear-gradient(180deg, #fff, var(--accent));
+  box-shadow: 0 0 16px -4px var(--accent);
+}
+.rp-bar-n {
+  font-family: var(--font-num);
+  font-size: 0.7rem;
+  color: var(--text-2);
+  min-height: 14px;
+}
+.rp-bar-l { font-size: 0.7rem; color: var(--text-3); }
+
+/* TOP 曲目行 */
+.rp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+  border-radius: var(--r-sm);
+  transition: background var(--dur-1) ease;
+}
+.rp-row:hover { background: var(--glass-card-hover); }
+.rp-row:active { transform: scale(0.995); }
+.rp-rank {
+  width: 16px;
+  flex: none;
+  font-family: var(--font-num);
+  font-size: 0.82rem;
+  color: var(--text-3);
+}
+.rp-row:first-child .rp-rank { color: var(--accent-text); font-weight: 700; }
+.rp-cover {
+  width: 40px; height: 40px;
+  flex: none;
+  border-radius: 9px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--glass-card);
+  font-size: 1.1rem;
+}
+.rp-cover img { width: 100%; height: 100%; object-fit: cover; }
+.rp-row-body { flex: 1; min-width: 0; }
+.rp-row-title { font-size: 0.86rem; color: var(--text-1); }
+.rp-row-sub { font-size: 0.74rem; color: var(--text-3); margin-top: 2px; }
+.rp-count {
+  flex: none;
+  font-family: var(--font-num);
+  font-size: 0.76rem;
+  color: var(--text-3);
+}
+
+@media (max-width: 640px) {
+  .rp-stats { grid-template-columns: repeat(2, 1fr); }
+  .rp-bars { height: 124px; gap: 5px; }
+}

@@ -1452,7 +1452,7 @@
         // 点一首歌 = 播「它所在的这张列表」，从这首开始。
         // 旧逻辑是「队列里没有就往队尾追加」，结果在歌单里点歌，
         // 队列里留着上一批歌，顺序和歌单完全对不上。
-        const holder = t.closest(".lib-list, .card-grid");
+        const holder = t.closest(".lib-list, .card-grid, .cover-wall");
         let ids = holder ? $$("[data-song]", holder).map((n) => n.dataset.song).filter(Boolean) : [];
         // 同一容器里 card-play 按钮和卡片本身都带 data-song，去重保序
         ids = ids.filter((id, i) => ids.indexOf(id) === i);

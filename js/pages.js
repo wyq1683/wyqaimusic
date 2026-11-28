@@ -303,6 +303,22 @@
   }
 
   /* ==================== 收藏夹 ==================== */
+  // 收藏页视图：封面展（默认，有仪式感）/ 列表（找歌快）。选择记在本地。
+  const favView = { mode: C.read(C.K.SETTINGS, {}).favView || "wall" };
+
+  function coverWallHTML(songs) {
+    return '<div class="cover-wall stagger">' + songs.map((s, i) =>
+      '<div class="cover-tile" data-song="' + C.esc(s.id) + '" data-action="play-song" style="--i:' + Math.min(i, 12) + '">' +
+      '<div class="ct-art" style="' + UI().coverStyle(s) + '">' +
+      (s.coverUrl
+        ? '<img src="' + C.esc(s.coverUrl) + '" alt="" loading="lazy" onerror="this.style.display=\'none\'" />'
+        : (s.emoji || "🎵")) +
+      "</div>" +
+      '<div class="ct-title ellipsis">' + C.esc(s.title) + "</div>" +
+      '<div class="ct-artist ellipsis">' + C.esc(s.artist) + "</div>" +
+      "</div>").join("") + "</div>";
+  }
+
   function favorites() {
     const favIds = C.getFavorites();
     const songs = favIds.map((id) => D.get(id)).filter(Boolean);
@@ -315,13 +331,136 @@
       '<div class="ph-actions">' +
       '<button class="btn btn-primary" id="favPlayAll">' + C.icon("play", 14) + " 播放全部</button>" +
       '<button class="btn btn-ghost" id="favShuffle">' + C.icon("shuffle", 14) + " 随机</button>" +
+      '<div class="seg" id="favViewSeg" style="margin-left:auto">' +
+      '<button data-fview="wall" class="' + (favView.mode === "wall" ? "active" : "") + '" aria-label="封面视图">' + C.icon("grid", 14) + "</button>" +
+      '<button data-fview="list" class="' + (favView.mode === "list" ? "active" : "") + '" aria-label="列表视图">' + C.icon("list", 14) + "</button>" +
+      "</div>" +
       "</div></div></div>";
-    html += songs.length ? UI().songListHTML(songs) : UI().emptyState("heart", "收藏夹是空的", "听到喜欢的歌，点一下爱心就能收进来", '<a class="btn btn-primary" href="#/library">去曲库逛逛</a>');
+    if (!songs.length) {
+      html += UI().emptyState("heart", "收藏夹是空的", "听到喜欢的歌，点一下爱心就能收进来", '<a class="btn btn-primary" href="#/library">去曲库逛逛</a>');
+    } else {
+      html += favView.mode === "wall" ? coverWallHTML(songs) : UI().songListHTML(songs);
+    }
     const el = page(html);
     const pa = $("#favPlayAll", el);
     if (pa) pa.addEventListener("click", () => P().playList(songs.map((s) => s.id), 0));
     const sh = $("#favShuffle", el);
     if (sh) sh.addEventListener("click", () => P().playList(songs.map((s) => s.id), Math.floor(Math.random() * songs.length)));
+    $$("#favViewSeg button", el).forEach((b) =>
+      b.addEventListener("click", () => {
+        favView.mode = b.dataset.fview;
+        C.saveSettings({ favView: favView.mode });
+        global.App.Router.refresh();
+      })
+    );
+    return el;
+  }
+
+  /* ==================== 听歌报告 ====================
+   * 数据来自本地播放流水（getPlayLog，带时间戳）。
+   * 只统计最近 7 天 —— 不做月/年，因为流水只留 600 条，久了会不准。 */
+  function report() {
+    const DAY = 864e5;
+    const now = Date.now();
+    const weekAgo = now - 7 * DAY;
+    const log = C.getPlayLog();
+    const week = log.filter((x) => x && x.t >= weekAgo && D.get(x.id));
+
+    const icon = '<div class="ph-cover" style="background:linear-gradient(150deg,#7c5cff,#ff5c9d)">' + C.icon("trend", 42) + "</div>";
+
+    if (!week.length) {
+      return page(
+        '<div class="page-head">' + icon +
+        '<div class="ph-info"><div class="ph-kicker">最近 7 天</div>' +
+        '<div class="ph-title">听歌报告</div></div></div>' +
+        UI().emptyState("trend", "还没有足够的数据", "多听几首歌，这里会统计你最近一周的听歌习惯")
+      );
+    }
+
+    let dur = 0;
+    const bySong = Object.create(null);
+    const byArtist = Object.create(null);
+    week.forEach((x) => {
+      const sg = D.get(x.id);
+      // 曲目字段是 dur（秒）。缺失时按 3 分钟估，否则总时长永远显示 0。
+      dur += sg.dur || 180;
+      bySong[x.id] = (bySong[x.id] || 0) + 1;
+      const a = String(sg.artist || "未知").split(/[、,&/]/)[0].trim() || "未知";
+      byArtist[a] = (byArtist[a] || 0) + 1;
+    });
+
+    const times = week.length;
+    const uniq = Object.keys(bySong).length;
+    const topSongs = Object.keys(bySong).sort((a, b) => bySong[b] - bySong[a]).slice(0, 5);
+    const topArtists = Object.keys(byArtist).sort((a, b) => byArtist[b] - byArtist[a]).slice(0, 3);
+
+    const durText = dur >= 3600
+      ? (dur / 3600).toFixed(1) + " 小时"
+      : Math.max(1, Math.round(dur / 60)) + " 分钟";
+
+    // 7 天柱状（含今天，从 6 天前排到今天）
+    const days = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now - i * DAY);
+      d.setHours(0, 0, 0, 0);
+      const t0 = d.getTime(), t1 = t0 + DAY;
+      days.push({
+        label: "日一二三四五六"[d.getDay()],
+        n: week.filter((x) => x.t >= t0 && x.t < t1).length,
+        today: i === 0,
+      });
+    }
+    const maxN = Math.max(1, ...days.map((d) => d.n));
+
+    let html =
+      '<div class="page-head">' + icon +
+      '<div class="ph-info"><div class="ph-kicker">最近 7 天</div>' +
+      '<div class="ph-title">听歌报告</div>' +
+      '<div class="ph-meta"><span>' + times + " 次播放</span><span>" + uniq + " 首不同的歌</span></div>" +
+      "</div></div>";
+
+    // 四个数字
+    html += '<div class="rp-stats">' +
+      '<div class="rp-stat"><b>' + times + "</b><span>播放次数</span></div>" +
+      '<div class="rp-stat"><b>' + durText + "</b><span>累计时长</span></div>" +
+      '<div class="rp-stat"><b>' + uniq + "</b><span>曲目数</span></div>" +
+      '<div class="rp-stat"><b>' + Object.keys(byArtist).length + "</b><span>歌手数</span></div>" +
+      "</div>";
+
+    // 7 天柱状
+    html += '<div class="set-section"><div class="sec-head"><div class="sec-title">这 7 天</div></div>' +
+      '<div class="rp-bars">' +
+      days.map((d) =>
+        '<div class="rp-bar' + (d.today ? " today" : "") + '">' +
+        '<div class="rp-bar-in"><i style="height:' + Math.round((d.n / maxN) * 100) + '%"></i></div>' +
+        '<span class="rp-bar-n">' + (d.n || "") + "</span>" +
+        '<span class="rp-bar-l">' + d.label + "</span>" +
+        "</div>").join("") +
+      "</div></div>";
+
+    // TOP 曲目
+    html += '<div class="set-section"><div class="sec-head"><div class="sec-title">听得最多</div></div>' +
+      '<div class="set-card">' +
+      topSongs.map((id, i) => {
+        const sg = D.get(id);
+        return '<div class="rp-row" data-song="' + C.esc(id) + '" data-action="play-song">' +
+          '<span class="rp-rank">' + (i + 1) + "</span>" +
+          UI().smallCover(sg, "rp-cover") +
+          '<div class="rp-row-body"><div class="rp-row-title ellipsis">' + C.esc(sg.title) + "</div>" +
+          '<div class="rp-row-sub ellipsis">' + C.esc(sg.artist) + "</div></div>" +
+          '<span class="rp-count">' + bySong[id] + " 次</span></div>";
+      }).join("") +
+      "</div></div>";
+
+    // TOP 歌手
+    html += '<div class="set-section"><div class="sec-head"><div class="sec-title">最常听</div></div>' +
+      '<div class="chip-row">' +
+      topArtists.map((a) =>
+        '<a class="chip" href="#/artist/' + encodeURIComponent(a) + '">' + C.esc(a) +
+        '<span style="opacity:.55;margin-left:6px">' + byArtist[a] + "</span></a>").join("") +
+      "</div></div>";
+
+    const el = page(html);
     return el;
   }
 
@@ -1157,6 +1296,7 @@
 
       '<div class="menu-list">' +
       '<button class="menu-row" id="pfEdit2"><span class="mr-ic">' + C.icon("edit", 17) + '</span>编辑个人资料<span class="mr-chev">' + C.icon("chev-right", 15) + "</span></button>" +
+      '<a class="menu-row" href="#/report"><span class="mr-ic">' + C.icon("trend", 17) + '</span>听歌报告<span class="mr-chev">' + C.icon("chev-right", 15) + "</span></a>" +
       '<button class="menu-row" id="pfSettings"><span class="mr-ic">' + C.icon("settings", 17) + '</span>设置<span class="mr-chev">' + C.icon("chev-right", 15) + "</span></button>" +
       '<a class="menu-row" href="https://github.com/wyq1683/wyqaimusic" target="_blank" rel="noopener"><span class="mr-ic">' + C.icon("external", 17) + '</span>GitHub 开源仓库<span class="mr-chev">' + C.icon("external", 14) + "</span></a>" +
       '<button class="menu-row danger" id="pfLogout"><span class="mr-ic">' + C.icon("logout", 17) + '</span>退出登录</button>' +
@@ -1629,6 +1769,14 @@
     }
     function setImmersive(on) {
       document.body.classList.toggle("immersive", on);
+      // 进入沉浸时放一次流星雨，作为「进入另一种状态」的仪式感。
+      // 只在这一次，不做每行触发 —— 全程都有流星就等于没有流星。
+      if (on && global.App.LyricFX) {
+        setTimeout(() => {
+          const pane = $("#npLyricPane", el);
+          if (pane) global.App.LyricFX.play("meteor", pane);
+        }, 320);
+      }
       if (on) {
         try {
           const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
@@ -1721,6 +1869,11 @@
           if (on) C.centerInScroll(box, l);
         }
       });
+      // 歌词彩蛋：命中关键词才放一次（同一行只放一次，同一首歌不重复）
+      if (global.App.LyricFX) {
+        const cur = P().currentSong();
+        global.App.LyricFX.onLine(P().state.lyrics[idx], idx, cur && cur.id);
+      }
     };
     bus.on("player:lyricline", onLyricLine);
 
@@ -1950,6 +2103,7 @@
     // 页面移除时解绑监听
     const obs = new MutationObserver(() => {
       if (!document.body.contains(el)) {
+        if (global.App.LyricFX) global.App.LyricFX.reset();
         bus.off("player:lyric", onLyric);
         bus.off("player:queue", onQueue);
         bus.off("player:lyricline", onLyricLine);
@@ -2068,6 +2222,9 @@
       "</div></div></div>" +
       '<div class="set-row"><div class="set-info"><div class="set-name">触感反馈</div><div class="set-desc">支持震动的设备上播放操作时轻震</div></div>' +
       '<div class="set-ctrl"><button class="switch' + (s.haptics ? " on" : "") + '" id="stHaptic" role="switch" aria-checked="' + s.haptics + '" aria-label="触感反馈"></button></div></div>' +
+      '<div class="set-row"><div class="set-info"><div class="set-name">歌词彩蛋</div><div class="set-desc">歌词唱到「雪 / 风沙 / 雨 / 星 / 火」时，在歌词区飘一次对应粒子。低频触发，不干扰阅读</div></div>' +
+      '<div class="set-ctrl"><button class="switch' + (s.lyricFx !== false ? " on" : "") + '" id="stLyricFxSw" role="switch" aria-checked="' + (s.lyricFx !== false) + '" aria-label="歌词彩蛋"></button></div></div>' +
+
       '<div class="set-row stack"><div class="set-info"><div class="set-name">歌词动效</div><div class="set-desc">逐字卡拉OK / 逐字打字需网易云逐字歌词；其他音源按行时长均匀揭示</div></div>' +
       '<div class="set-ctrl"><div class="chip-row" id="stLyricFx">' +
       '<button class="chip' + (s.lyricMode === "fade" ? " active" : "") + '" data-lm="fade">整行渐显</button>' +
@@ -2103,6 +2260,8 @@
       '<div class="set-ctrl" style="display:flex;align-items:center;gap:10px">' +
       '<span style="color:var(--text-3);font-size:0.78rem">v' + C.VERSION + "</span>" +
       '<button class="btn btn-ghost" id="stWhatsNew" style="height:30px">更新记录</button></div></div>' +
+      '<div class="set-row"><div class="set-info"><div class="set-name">听歌报告</div><div class="set-desc">最近 7 天的播放次数、累计时长、最爱曲目与歌手</div></div>' +
+      '<div class="set-ctrl"><a class="btn btn-ghost" href="#/report" style="height:32px">查看</a></div></div>' +
       '<div class="set-row"><div class="set-info"><div class="set-name">安卓客户端</div><div class="set-desc" id="stApkDesc">安装包下载 · 覆盖安装不丢数据</div></div>' +
       '<div class="set-ctrl"><button class="btn btn-primary" id="stApkDl" style="height:32px">下载安装包</button></div></div>' +
       '<div class="set-row"><div class="set-info"><div class="set-name">检查更新</div><div class="set-desc">网页版随刷新自动更新，安装包需手动覆盖</div></div>' +
@@ -2252,6 +2411,15 @@
     if (wnBtn) wnBtn.addEventListener("click", () => {
       if (global.App.WhatsNew) global.App.WhatsNew.openLatest();
     });
+    const lfxSw = $("#stLyricFxSw", el);
+    if (lfxSw) lfxSw.addEventListener("click", () => {
+      const on = C.getSettings().lyricFx === false;
+      C.saveSettings({ lyricFx: on });
+      lfxSw.classList.toggle("on", on);
+      lfxSw.setAttribute("aria-checked", on);
+      if (!on && global.App.LyricFX) global.App.LyricFX.reset();
+      if (on && global.App.LyricFX) global.App.LyricFX.play("star");   // 开的时候给个即时反馈
+    });
     const lockSw = $("#stLockBg", el);
     if (lockSw) lockSw.addEventListener("click", () => {
       const on = !C.getSettings().lockBg;
@@ -2309,6 +2477,7 @@
     "/playlists": playlists,
     "/playlist/:id": playlistDetail,
     "/history": historyPage,
+    "/report": report,
     "/social": social,
     "/user/:id": userDetail,
     "/profile": profile,

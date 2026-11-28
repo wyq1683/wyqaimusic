@@ -1,12 +1,11 @@
 {
-  "version": "2.8.5",
+  "version": "2.9.0",
   "released": "2026-11-28",
-  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.8.5",
+  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.9.0",
   "highlights": [
-    "副歌情绪放大",
-    "播放条上滑展开",
-    "队列左滑删除",
-    "沉浸背景可锁深色"
+    "歌词彩蛋（雪/沙/雨/星/火）+ 沉浸流星雨",
+    "收藏页封面墙",
+    "听歌报告（7 天统计）"
   ],
   "apk": {
     "version": "1.4",

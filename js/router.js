@@ -37,6 +37,7 @@
     { pattern: "/playlists", title: "播放列表" },
     { pattern: "/playlist/:id", title: "歌单", back: true },
     { pattern: "/history", title: "收听历史" },
+    { pattern: "/report", title: "听歌报告", back: true },
     { pattern: "/social", title: "好友" },
     { pattern: "/user/:id", title: "个人主页", back: true },
     { pattern: "/profile", title: "我的" },

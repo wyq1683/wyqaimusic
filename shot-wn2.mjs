@@ -1,0 +1,11 @@
+import puppeteer from "puppeteer-core";
+const b = await puppeteer.launch({ executablePath: "/usr/bin/chromium", headless: "new", args: ["--no-sandbox"] });
+const p = await b.newPage();
+await p.setViewport({ width: 420, height: 900 });
+await p.goto("http://127.0.0.1:8123/", { waitUntil: "networkidle2", timeout: 60000 });
+await p.evaluate(() => localStorage.setItem("mp_v1_version_seen", JSON.stringify("2.9.0")));
+await p.reload({ waitUntil: "networkidle2" });
+await new Promise(r=>setTimeout(r,1800));
+await p.screenshot({ path: "/workspace/fx-whatsnew.png" });
+console.log((await p.evaluate(()=>document.querySelector(".modal,.wn-modal,dialog")?.innerText||"NO MODAL")).slice(0,400));
+await b.close();

@@ -1459,6 +1459,9 @@
     let html =
       '<div class="np-page">' +
       '<div class="np-immerse" id="npImmerse"></div>' +
+      // 彩蛋的「全场景」反应层：只做 opacity / transform，纯合成，不触发重绘。
+      // Folia 那种整屏会呼吸的观感，与其加滤镜（移动端会掉帧），不如加一层光。
+      '<div class="np-fx-glow" id="npFxGlow" aria-hidden="true"></div>' +
       '<button class="np-mode-exit" id="npModeExit" type="button" hidden>' + C.icon("close", 13) + " 退出</button>" +
       '<div class="np-cover-wrap">' +
       '<div class="np-cover spinning" id="npCover" data-morph="song-cover" style="background:linear-gradient(150deg,' + npSong.c.from + "," + npSong.c.to + ')">' +
@@ -1856,6 +1859,17 @@
     drawSpec();
     syncModes();
 
+    // 歌词彩蛋：两个模式（fade / karaoke）都要触发。
+    // 之前只在 onLyricLine 里调，而逐字模式下那个函数一进来就 return 了，
+    // 结果开着「逐字」的用户永远看不到雪 / 风沙 / 星 —— 彩蛋跟死了一样。
+    const fireLyricFx = (idx) => {
+      if (!global.App.LyricFX) return;
+      const arr = P().state.lyrics || [];
+      if (idx < 0 || idx >= arr.length) return;
+      const cur = P().currentSong();
+      global.App.LyricFX.onLine(arr[idx], idx, cur && cur.id, arr.length, (cur && (cur.title + " " + (cur.album || ""))) || "");
+    };
+
     // 歌词行高亮
     const onLyricLine = (idx) => {
       // 逐字卡拉OK 模式下，高亮 / 已唱行状态 / 逐字点亮全部由 startKaraoke 的 rAF 接管
@@ -1869,11 +1883,7 @@
           if (on) C.centerInScroll(box, l);
         }
       });
-      // 歌词彩蛋：命中关键词才放一次（同一行只放一次，同一首歌不重复）
-      if (global.App.LyricFX) {
-        const cur = P().currentSong();
-        global.App.LyricFX.onLine(P().state.lyrics[idx], idx, cur && cur.id);
-      }
+      fireLyricFx(idx);
     };
     bus.on("player:lyricline", onLyricLine);
 
@@ -1899,6 +1909,7 @@
           });
           const cur = karaokeLines[idx];
           if (cur) C.centerInScroll(box, cur);
+          if (idx >= 0) fireLyricFx(idx);
           lastIdx = idx;
         }
         const line = karaokeLines[idx];
@@ -2222,8 +2233,21 @@
       "</div></div></div>" +
       '<div class="set-row"><div class="set-info"><div class="set-name">触感反馈</div><div class="set-desc">支持震动的设备上播放操作时轻震</div></div>' +
       '<div class="set-ctrl"><button class="switch' + (s.haptics ? " on" : "") + '" id="stHaptic" role="switch" aria-checked="' + s.haptics + '" aria-label="触感反馈"></button></div></div>' +
-      '<div class="set-row"><div class="set-info"><div class="set-name">歌词彩蛋</div><div class="set-desc">歌词唱到「雪 / 风沙 / 雨 / 星 / 火」时，在歌词区飘一次对应粒子。低频触发，不干扰阅读</div></div>' +
+      '<div class="set-row"><div class="set-info"><div class="set-name">歌词彩蛋</div><div class="set-desc">唱到「雪 / 风沙 / 雨 / 星 / 火 / 落花 / 麦浪 / 风 / 心动」时飘一次对应粒子。每首歌至少一次，但不会全程都在动</div></div>' +
       '<div class="set-ctrl"><button class="switch' + (s.lyricFx !== false ? " on" : "") + '" id="stLyricFxSw" role="switch" aria-checked="' + (s.lyricFx !== false) + '" aria-label="歌词彩蛋"></button></div></div>' +
+
+      '<div class="set-row stack"><div class="set-info"><div class="set-name">彩蛋勋章</div><div class="set-desc">' +
+        (() => {
+          const list = C.eggList ? C.eggList() : [];
+          const got = list.filter((x) => x.got);
+          return "已解锁 " + got.length + "/" + (C.EGG_TOTAL || list.length) +
+            (got.length ? " · " + got.map((x) => x.name).join("、") : " · 听到对应歌词就会点亮，纯收集，不影响功能");
+        })() +
+      '</div></div>' +
+      '<div class="set-ctrl"><div class="chip-row">' +
+        (C.eggList ? C.eggList() : []).map((x) =>
+          '<span class="chip' + (x.got ? " active" : "") + '" style="cursor:default;' + (x.got ? "" : "opacity:.4") + '">' + (x.got ? "✦ " : "") + C.esc(x.name) + "</span>").join("") +
+      '</div></div></div>' +
 
       '<div class="set-row stack"><div class="set-info"><div class="set-name">歌词动效</div><div class="set-desc">逐字卡拉OK / 逐字打字需网易云逐字歌词；其他音源按行时长均匀揭示</div></div>' +
       '<div class="set-ctrl"><div class="chip-row" id="stLyricFx">' +

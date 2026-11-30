@@ -1,0 +1,26 @@
+import puppeteer from "puppeteer-core";
+const b = await puppeteer.launch({ executablePath: "/usr/bin/chromium", headless: "new", args: ["--no-sandbox"] });
+const p = await b.newPage();
+const errs=[]; p.on("pageerror",e=>errs.push(e.message));
+await p.setViewport({ width: 420, height: 860 });
+await p.goto("http://127.0.0.1:8123/", { waitUntil: "networkidle2", timeout: 60000 });
+await new Promise(r=>setTimeout(r,900));
+const out = await p.evaluate(async () => {
+  const wait=(ms)=>new Promise(r=>setTimeout(r,ms));
+  const P=window.App.Player,C=window.App.Core,bus=C.bus;
+  C.saveSettings({ lyricMode:"fade", eggs:{} });
+  const song=window.App.DATA.registerExternal({ id:"fade1", source:"netease", title:"踏山河", artist:"是七叔呢", duration:180 });
+  P.playList([song.id],0); P.pause(); await wait(400);
+  P.state.lyrics=Array.from({length:14},(_,i)=>({t:i*3,text:i===6?"我踏山河 走过千山万水":"普通第"+i+"句",chorus:i===6}));
+  P.state.lyricIndex=0;
+  location.hash="#/now-playing"; await wait(900);
+  const pane=document.getElementById("npLyricPane");
+  const a=()=>{const cv=pane.querySelector("canvas.lyric-fx");if(!cv)return -1;const d=cv.getContext("2d").getImageData(0,0,cv.width,cv.height).data;let s=0;for(let i=3;i<d.length;i+=4)s+=d[i];return s;};
+  const before=a();
+  bus.emit("player:lyricline",6);
+  await wait(500);
+  return { before, after:a(), eggs:Object.keys(C.getEggs()), glow:!!document.querySelector("#npFxGlow.on") };
+});
+console.log(JSON.stringify(out,null,2), errs);
+await p.screenshot({ path: "/workspace/fx-fade.png" });
+await b.close();

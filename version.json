@@ -1,11 +1,11 @@
 {
-  "version": "2.9.0",
-  "released": "2026-11-28",
-  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.9.0",
+  "version": "2.9.1",
+  "released": "2026-11-30",
+  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.9.1",
   "highlights": [
-    "歌词彩蛋（雪/沙/雨/星/火）+ 沉浸流星雨",
-    "收藏页封面墙",
-    "听歌报告（7 天统计）"
+    "歌词彩蛋：逐字模式也能触发",
+    "关键词扩到山河/风月/花草/love，歌名也算",
+    "彩蛋勋章（10 种收集）"
   ],
   "apk": {
     "version": "1.4",

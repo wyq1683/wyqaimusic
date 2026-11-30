@@ -17,20 +17,36 @@
     star:  { ttl: 2400, n: 26, color: "255,240,190", shape: "cross", vy: [-0.12, 0.12], vx: [-0.2, 0.2] },
     ember: { ttl: 2800, n: 34, color: "255,168,92",  shape: "dot",   vy: [-1.1, -0.4], vx: [-0.35, 0.35] },
     meteor:{ ttl: 2000, n: 7,  color: "214,226,255", shape: "meteor", vy: [3.2, 5.0], vx: [2.6, 4.0] },
+    // 花瓣：落花 / 春天 / 花名。粉白，边落边左右摇。
+    petal: { ttl: 3400, n: 30, color: "255,186,206", shape: "petal", vy: [0.35, 0.8],  vx: [0.1, 0.45] },
+    // 麦芒：金色浮尘向上飘，给「麦 / 稻 / 芒种 / 丰收」这类歌用。
+    grain: { ttl: 3000, n: 40, color: "255,214,140", shape: "dot",   vy: [-0.55, -0.18], vx: [0.1, 0.45] },
+    // 风：横向掠过的细光丝，最轻的一档。
+    wind:  { ttl: 2200, n: 26, color: "198,220,240", shape: "streak", vy: [-0.25, 0.25], vx: [2.4, 4.6] },
+    // 心跳：love / 爱 / 心动。粉色小心形往上飘，给情歌的专属彩蛋。
+    heart: { ttl: 3000, n: 18, color: "255,150,178", shape: "heart", vy: [-0.55, -0.22], vx: [-0.25, 0.25] },
+    // 微光：没命中任何关键词时的保底，密度最低、最暗，几乎只是「空气动了一下」。
+    spark: { ttl: 2200, n: 22, color: "255,246,222", shape: "dot",   vy: [-0.35, -0.1], vx: [-0.2, 0.2] },
   };
 
   // 关键词 → 效果。顺序有意义：先匹配更具体的（雪 > 星）。
+  // 覆盖「天气」之外的自然意象（山河 / 风月 / 花木 / 情话），否则大量中文歌一辈子都不命中。
   const RULES = [
-    { kind: "snow",  re: /雪|霜|冰封|冬夜|白雪|snow/i },
-    { kind: "sand",  re: /风沙|沙|尘|荒漠|戈壁|沙漏/i },
-    { kind: "rain",  re: /雨|淋湿|下着|暴雨|rain/i },
-    { kind: "ember", re: /火|燃|焰|烈|灰烬|burn/i },
-    { kind: "star",  re: /星|银河|夜空|星座|star/i },
+    { kind: "snow",  re: /雪|霜|冰封|冬夜|白雪|凛冽|snow/i },
+    { kind: "sand",  re: /风沙|沙|尘|荒漠|戈壁|沙漏|山|河|江|湖|海|野/i },
+    { kind: "petal", re: /花|春|落红|花瓣|盛开|芬芳|葬|桃|梅/i },
+    { kind: "grain", re: /麦|稻|芒种|丰收|田|禾|秋/i },
+    { kind: "rain",  re: /雨|淋湿|暴雨|泪|rain/i },
+    { kind: "ember", re: /火|燃|焰|烈|灰烬|骄阳|burn/i },
+    { kind: "star",  re: /星|银河|夜空|星座|月|梦|star/i },
+    { kind: "heart", re: /love|爱|心动|喜欢你|吻|拥抱/i },
+    { kind: "wind",  re: /风|吹|云|飘|飞|fly/i },
   ];
 
   let canvas = null, ctx = null, host = null;
   let raf = 0, parts = [], born = 0, ttl = 0;
   let firedLine = -1, firedSong = "";
+  let firedAny = false, titleKind = "";
 
   function ensureCanvas(el) {
     if (!el) return null;
@@ -102,6 +118,9 @@
       }
 
       const a = fade * (0.5 + 0.5 * Math.sin(p.phase + t / 420));
+      // 花瓣左右摇：只偏移绘制位置，不改真实坐标，否则会越摇越偏
+      const sway = cfg.shape === "petal" ? Math.sin(p.phase + t / 760) * 9 : 0;
+      const px = p.x + sway;
 
       ctx.globalAlpha = cfg.shape === "meteor" ? fade * 0.9 : a;
       ctx.strokeStyle = "rgba(" + cfg.color + ",1)";
@@ -109,20 +128,36 @@
 
       if (cfg.shape === "dot") {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.arc(px, p.y, p.r, 0, Math.PI * 2);
         ctx.fill();
       } else if (cfg.shape === "line") {
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 2.4, p.y - p.vy * 2.4);
+        ctx.moveTo(px, p.y);
+        ctx.lineTo(px - p.vx * 2.4, p.y - p.vy * 2.4);
         ctx.stroke();
       } else if (cfg.shape === "streak") {
         ctx.lineWidth = Math.max(0.8, p.r * 0.5);
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 7, p.y - p.vy * 7);
+        ctx.moveTo(px, p.y);
+        ctx.lineTo(px - p.vx * 7, p.y - p.vy * 7);
         ctx.stroke();
+      } else if (cfg.shape === "petal") {
+        ctx.save();
+        ctx.translate(px, p.y);
+        ctx.rotate(p.phase + t / 900);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.6, p.r * 0.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (cfg.shape === "heart") {
+        // 两个贝塞尔拼一个小心形，r 控制在 1~2.4，太小看不清、太大像贴纸
+        const s = p.r * 1.7;
+        ctx.beginPath();
+        ctx.moveTo(px, p.y + s * 0.36);
+        ctx.bezierCurveTo(px + s, p.y - s * 0.55, px + s * 0.42, p.y - s * 1.15, px, p.y - s * 0.42);
+        ctx.bezierCurveTo(px - s * 0.42, p.y - s * 1.15, px - s, p.y - s * 0.55, px, p.y + s * 0.36);
+        ctx.fill();
       } else if (cfg.shape === "cross") {
         const s = p.r * 2.2;
         ctx.lineWidth = 1;
@@ -183,27 +218,71 @@
     seed(kind, box);
     born = 0;
     raf = requestAnimationFrame(loop);
+    // 勋章只记真正的彩蛋；spark 是「没命中」的保底，不该拿来凑数
+    if (kind !== "spark" && global.App.Core && global.App.Core.unlockEgg) {
+      global.App.Core.unlockEgg(kind);
+    }
+    // 整页跟着亮一下：彩蛋只在歌词区飘一小块，会像「贴纸」；
+    // 让背景同拍呼吸一次，整首歌的情绪高点才立得住。
+    if (kind !== "spark") bloom(target);
+  }
+
+  function bloom(el) {
+    const page = (el && el.closest && el.closest(".np-page")) ||
+      (global.document && global.document.querySelector(".np-page"));
+    const glow = page && page.querySelector("#npFxGlow");
+    if (!glow) return;
+    glow.classList.remove("on");
+    void glow.offsetWidth;   // 强制重排，动画才会重播
+    glow.classList.add("on");
   }
 
   /* ---------------- 对外接口 ---------------- */
 
   // 当前行变化时调用：命中关键词才放一次，且同一行同一首歌只放一次
-  function onLine(line, index, songId) {
+  // total：本首歌歌词总行数（用于「快唱完还没放过」的兜底）
+  // title：歌名（歌名命中时，把对应效果留给副歌，而不是随便一句）
+  function onLine(line, index, songId, total, title) {
     if (!line) return;
     const sid = String(songId || "");
-    if (sid !== firedSong) { firedSong = sid; firedLine = -1; }
+    if (sid !== firedSong) {
+      firedSong = sid;
+      firedLine = -1;
+      firedAny = false;
+      titleKind = matchKind(title);
+    }
     if (index === firedLine) return;
     firedLine = index;
 
     const text = String(line.text || "").replace(/<[^>]+>/g, "");
     if (!text) return;
-    for (const r of RULES) {
-      if (r.re.test(text)) { play(r.kind); return; }
+
+    const kind = matchKind(text);
+    if (kind) { firedAny = true; play(kind); return; }
+
+    // 保底：整首歌一句关键词都没命中时，在第一个副歌行放一次「微光」，
+    // 歌名命中的话就用歌名对应的效果（芒种→金色浮尘，踏山河→风沙）。
+    // 这样每首歌都有一次彩蛋是「可预期」的，而不是全靠运气；
+    // 但仍然每首只有一次高潮点，不会全程都在动。
+    if (firedAny) return;
+    // 太短的歌词（< 8 行，多半是纯音乐 / 只有几句）不做兜底：
+    // 否则第一行就命中「接近结尾」，等于整首只在开头闪一下。
+    const tail = total >= 8 && index > 0 && index >= total - 3;
+    if (line.chorus || tail) {
+      firedAny = true;
+      play(titleKind || "spark");
     }
   }
 
+  function matchKind(text) {
+    if (!text) return "";
+    const s = String(text).replace(/<[^>]+>/g, "");
+    for (const r of RULES) if (r.re.test(s)) return r.kind;
+    return "";
+  }
+
   // 切歌 / 离页时清掉残留
-  function reset() { stop(); firedSong = ""; firedLine = -1; }
+  function reset() { stop(); firedSong = ""; firedLine = -1; firedAny = false; titleKind = ""; }
 
   global.App = global.App || {};
   global.App.LyricFX = { play, onLine, reset };

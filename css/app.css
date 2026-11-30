@@ -3430,6 +3430,25 @@ body.lock-bg .np-immerse::after {
 /* ==================== 24. 歌词粒子彩蛋 / 流星雨 ====================
    canvas 覆盖在歌词区上方，不接指针事件（否则展开态点歌词收起会失效）。 */
 #npLyricPane { position: relative; }
+
+/* 彩蛋的全场景反应：一层跟着强调色呼吸的光。
+   只用 opacity + transform（合成层），不动 filter —— 动 blur 会整屏重绘。 */
+.np-fx-glow {
+  position: absolute;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(58% 48% at 50% 40%,
+    color-mix(in srgb, var(--accent) 55%, transparent), transparent 72%);
+  will-change: opacity, transform;
+}
+.np-fx-glow.on { animation: fxGlow 2.6s var(--ease-out) both; }
+@keyframes fxGlow {
+  0%   { opacity: 0;   transform: scale(.94); }
+  22%  { opacity: .34; transform: scale(1); }
+  100% { opacity: 0;   transform: scale(1.06); }
+}
 .lyric-fx {
   position: absolute;
   inset: 0;

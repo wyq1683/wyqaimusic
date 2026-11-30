@@ -158,7 +158,7 @@
 
   // 单一版本号来源：侧栏、设置页、更新公告都读它。
   // 每次发版改这里 + index.html 的缓存戳。
-  const VERSION = "2.9.0";
+  const VERSION = "2.9.1";
 
   function read(key, fallback) {
     try {
@@ -728,6 +728,7 @@
     island: true,          // 顶部「灵动岛」播放胶囊（封面 + 频谱 + 一键切歌）
     lockBg: false,         // 沉浸背景锁定深色（护眼）：只让强调色跟封面，背景不跟着变亮
     lyricFx: true,         // 歌词彩蛋（雪/沙/雨/星/火）：命中歌词关键词时放一次粒子
+    eggs: {},              // 已解锁的歌词彩蛋（kind -> 首次解锁时间），用于「勋章」收集
     lyricMode: "fade",     // 歌词动效：fade 整行渐显 | karaoke 逐字卡拉OK | tilt 倾斜浮现 | pulse 脉冲呼吸 | arc 弧线卷轴 | bubble 气泡对话 | type 逐字打字
   };
   function getSettings() {
@@ -738,6 +739,35 @@
     write(K.SETTINGS, s);
     applySettings(s);
     bus.emit("settings:changed", s);
+  }
+
+  /* ---- 歌词彩蛋勋章 ----
+     QQ 音乐 21.0 把彩蛋做成了「可收集」的东西（彩蛋勋章），
+     这里用最轻的方式对齐：第一次看到某种彩蛋就记一笔，列表可查。
+     只记「第一次」，重复触发不写盘、不弹提示 —— 彩蛋不该反复吵人。 */
+  const EGG_NAMES = {
+    snow: "雪", sand: "风沙", rain: "雨", star: "星", ember: "火",
+    petal: "落花", grain: "麦浪", wind: "风", heart: "心动", meteor: "流星",
+  };
+  const EGG_TOTAL = Object.keys(EGG_NAMES).length;
+
+  function getEggs() { return getSettings().eggs || {}; }
+  function eggList() {
+    return Object.keys(EGG_NAMES).map((k) => ({
+      kind: k, name: EGG_NAMES[k], got: !!((getSettings().eggs || {})[k]),
+    }));
+  }
+  function unlockEgg(kind, name) {
+    if (!kind || !EGG_NAMES[kind]) return false;
+    const eggs = Object.assign({}, getSettings().eggs || {});
+    if (eggs[kind]) return false;
+    eggs[kind] = Date.now();
+    saveSettings({ eggs });
+    const label = name || EGG_NAMES[kind];
+    if (global.App.UI && global.App.UI.toast) {
+      global.App.UI.toast("解锁歌词彩蛋 · " + label + "（" + Object.keys(eggs).length + "/" + EGG_TOTAL + "）", "success");
+    }
+    return true;
   }
   function applySettings(s) {
     document.body.dataset.theme = s.theme;
@@ -1027,6 +1057,7 @@
     social,
     getSearchHistory, addSearchHistory, clearSearchHistory,
     getSettings, saveSettings, applySettings, setAccent, applySongAccent,
+    getEggs, eggList, unlockEgg, EGG_NAMES, EGG_TOTAL,
     pullFromServer, pushToServer, queueSync, syncNow,
   };
 })(window);

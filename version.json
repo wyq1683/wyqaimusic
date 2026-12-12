@@ -1,11 +1,11 @@
 {
-  "version": "2.9.1",
-  "released": "2026-11-30",
-  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.9.1",
+  "version": "2.9.2",
+  "released": "2026-12-12",
+  "releaseUrl": "https://github.com/wyq1683/wyqaimusic/releases/tag/v2.9.2",
   "highlights": [
-    "歌词彩蛋：逐字模式也能触发",
-    "关键词扩到山河/风月/花草/love，歌名也算",
-    "彩蛋勋章（10 种收集）"
+    "安全加固：SSRF 修复 + 好友确认机制",
+    "隐私档彻底收口",
+    "登录限流与 30 天 token 过期"
   ],
   "apk": {
     "version": "1.4",

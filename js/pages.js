@@ -821,12 +821,13 @@
   }
 
   /* ==================== 社交 ==================== */
-  const socialState = { tab: "friends", friends: [], online: [], shares: [] };
+  const socialState = { tab: "friends", friends: [], online: [], shares: [], requests: [] };
 
   function social() {
     let html =
       '<div class="social-tabs">' +
       '<button class="stab' + (socialState.tab === "friends" ? " active" : "") + '" data-stab="friends">' + C.icon("users", 15) + " 关注</button>" +
+      '<button class="stab' + (socialState.tab === "requests" ? " active" : "") + '" data-stab="requests">' + C.icon("user-plus", 15) + " 申请<span class='stab-badge' id='requestsBadge' hidden>0</span></button>" +
       '<button class="stab' + (socialState.tab === "online" ? " active" : "") + '" data-stab="online">' + C.icon("trend", 15) + " 在线</button>" +
       '<button class="stab' + (socialState.tab === "inbox" ? " active" : "") + '" data-stab="inbox">' + C.icon("inbox", 15) + " 收件箱<span class='stab-badge' id='socialBadge' hidden>0</span></button>" +
       "</div>";
@@ -841,9 +842,11 @@
         return;
       }
       if (socialState.tab === "friends") body.innerHTML = friendsPane();
+      else if (socialState.tab === "requests") body.innerHTML = requestsPane();
       else if (socialState.tab === "online") body.innerHTML = onlinePane();
       else body.innerHTML = inboxPane();
       bindPane(body);
+      refreshRequestsBadge();
     }
 
     function friendsPane() {
@@ -859,6 +862,22 @@
       return '<div class="sec-head"><div class="sec-title">在线好友</div><div class="sec-sub">5 分钟内有活动</div></div><div id="onlineList"><div class="loading-box"><span class="spinner"></span>加载中…</div></div>';
     }
 
+    function requestsPane() {
+      return '<div class="sec-head"><div class="sec-title">好友申请</div><div class="sec-sub">有人关注你时，需要你通过才会成为好友</div></div><div id="requestList"><div class="loading-box"><span class="spinner"></span>加载中…</div></div>';
+    }
+
+    // 刷新「申请」Tab 的未处理数量
+    function refreshRequestsBadge() {
+      if (!C.isLoggedIn()) return;
+      const badge = $("#requestsBadge", el);
+      if (!badge) return;
+      C.social.listRequests().then((r) => {
+        socialState.requests = r.ok ? r.data || [] : [];
+        badge.textContent = socialState.requests.length;
+        badge.hidden = socialState.requests.length === 0;
+      }).catch(() => {});
+    }
+
     function inboxPane() {
       return '<div id="shareList"><div class="loading-box"><span class="spinner"></span>加载中…</div></div>';
     }
@@ -872,6 +891,47 @@
         })
       );
       if (!C.isLoggedIn()) return;
+
+      if (socialState.tab === "requests") {
+        const list = $("#requestList", body);
+        const loadRequests = async () => {
+          const r = await C.social.listRequests();
+          socialState.requests = r.ok ? r.data || [] : [];
+          renderRequests();
+          refreshRequestsBadge();
+        };
+        const renderRequests = () => {
+          if (!socialState.requests.length) {
+            list.innerHTML = UI().emptyState("user-plus", "没有待处理的好友申请", "别人关注你后，需要你通过才会成为好友");
+            return;
+          }
+          list.innerHTML = '<div class="menu-list">' + socialState.requests.map((u) =>
+            '<div class="user-row">' +
+            '<span class="ur-avatar" style="background:' + C.gradientFor(u.username) + '">' + C.esc((u.nickname || u.username || "?")[0].toUpperCase()) + "</span>" +
+            '<div class="ur-main"><div class="ur-name">' + C.esc(u.nickname || u.username) + "</div>" +
+            '<div class="ur-sub">@' + C.esc(u.username) + "</div></div>" +
+            '<div class="ur-ops">' +
+            '<button class="btn btn-primary" style="height:30px;padding:0 12px;font-size:0.76rem" data-acc="' + u.id + '">通过</button>' +
+            '<button class="btn btn-ghost" style="height:30px;padding:0 12px;font-size:0.76rem" data-rej="' + u.id + '">拒绝</button>' +
+            "</div></div>"
+          ).join("") + "</div>";
+          $$("[data-acc]", list).forEach((b) =>
+            b.addEventListener("click", async () => {
+              const r = await C.social.acceptFriend(b.dataset.acc);
+              UI().toast(r.ok ? "已通过，你们现在是好友了" : r.error || "操作失败", r.ok ? "success" : "error");
+              if (r.ok) loadRequests();
+            })
+          );
+          $$("[data-rej]", list).forEach((b) =>
+            b.addEventListener("click", async () => {
+              const r = await C.social.rejectFriend(b.dataset.rej);
+              UI().toast(r.ok ? "已拒绝" : r.error || "操作失败", r.ok ? "success" : "error");
+              if (r.ok) loadRequests();
+            })
+          );
+        };
+        loadRequests();
+      }
 
       if (socialState.tab === "friends") {
         const input = $("#friendSearch", body);
@@ -921,7 +981,10 @@
             $$("[data-add]", list).forEach((b) =>
               b.addEventListener("click", async () => {
                 const r = await C.social.addFriend(b.dataset.uid, false);
-                UI().toast(r.ok ? "已添加好友" : r.error || "添加失败", r.ok ? "success" : "error");
+                const msg = r.ok
+                  ? (r.state === "accepted" ? "已互为好友" : "已发送申请，等待对方通过")
+                  : (r.error || "添加失败");
+                UI().toast(msg, r.ok ? "success" : "error");
                 if (r.ok) { input.value = ""; loadFriends(); }
               })
             );
@@ -1033,9 +1096,24 @@
         });
         add.addEventListener("click", async () => {
           const on = add.getAttribute("aria-pressed") === "true";
-          const rr = on ? await C.social.removeFriend(p.id) : await C.social.addFriend(p.id, true);
-          UI().toast(rr.ok ? (on ? "已取消关注" : "已关注") : rr.error || "操作失败", rr.ok ? "success" : "error");
-          if (rr.ok) paint(!on);
+          if (on) {
+            const rr = await C.social.removeFriend(p.id);
+            UI().toast(rr.ok ? "已取消关注" : rr.error || "操作失败", rr.ok ? "success" : "error");
+            if (rr.ok) paint(false);
+            return;
+          }
+          const rr = await C.social.addFriend(p.id, true);
+          if (rr.ok && rr.state === "accepted") {
+            UI().toast("已互为好友", "success");
+            paint(true);
+          } else if (rr.ok) {
+            UI().toast("已发送申请，等待对方通过", "success");
+            add.className = "btn btn-ghost";
+            add.innerHTML = C.icon("check", 14) + " 已申请";
+            add.disabled = true;
+          } else {
+            UI().toast(rr.error || "操作失败", "error");
+          }
         });
       } else if (add) {
         add.textContent = "登录后关注";

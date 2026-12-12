@@ -35,19 +35,25 @@ if (!$u || ($scheme !== 'http' && $scheme !== 'https') || !cov_allow_host($host)
     exit('host not allowed');
 }
 
-// 防 SSRF：解析所有 IP，拒绝私有/回环/链路本地
+// 防 SSRF：解析所有 IP，拒绝私有/回环/链路本地/CGNAT
+function cov_is_private_ip($ip) {
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        return (bool)preg_match('/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|7\d|8\d|9\d|1[01]\d|12[0-7])\.)/', $ip);
+    }
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        $ip = strtolower($ip);
+        if (strpos($ip, '::1') === 0 || strpos($ip, 'fe80') === 0 || strpos($ip, 'fc') === 0 || strpos($ip, 'fd') === 0) return true;
+        if (strpos($ip, '::ffff:') === 0) {
+            $v4 = substr($ip, 7);
+            if ($v4 !== '') return cov_is_private_ip($v4);
+        }
+    }
+    return false;
+}
 $ips = @gethostbynamel($host);
 if (!$ips) { http_response_code(502); exit('dns failed'); }
 foreach ($ips as $ip) {
-    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-        if (preg_match('/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/', $ip)) {
-            http_response_code(403); exit('ssrf blocked');
-        }
-    } elseif (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
-        if (strpos($ip, '::1') === 0 || strpos($ip, 'fe80') === 0 || strpos($ip, 'fc') === 0 || strpos($ip, 'fd') === 0) {
-            http_response_code(403); exit('ssrf blocked');
-        }
-    }
+    if (cov_is_private_ip($ip)) { http_response_code(403); exit('ssrf blocked'); }
 }
 
 // 文件缓存（与 netease.php 共用 cache 目录）
@@ -67,6 +73,9 @@ if (is_file($cacheFile) && (time() - filemtime($cacheFile)) < 86400) {
         CURLOPT_SSL_VERIFYHOST => false,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS => 3,
+        // 重定向只允许 http/https，防止 302 被引到 gopher:// file:// dict://
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+        CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_RANGE => '0-2097151', // 限 2MB
         CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         CURLOPT_HTTPHEADER => ['Referer: https://music.163.com/', 'Accept: image/*'],

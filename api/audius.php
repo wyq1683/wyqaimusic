@@ -243,9 +243,13 @@ function proxy_stream($id) {
 function proxy_cover($url) {
     global $COVER_CACHE;
 
-    if (!$url || strpos($url, 'http') !== 0) { http_response_code(400); exit; }
+    if (!$url) { http_response_code(400); exit; }
+    // 与 cover.php 对齐的 SSRF 防护：scheme 严格 http/https + 逐 IP 拒绝私网。
+    // 之前这里只有 strpos($url,'http')!==0 一个字符串前缀判断，等于完全没防。
+    $decoded = urldecode($url);
+    if (!ssrf_safe_url($decoded)) { http_response_code(403); exit; }
 
-    $hash = md5($url);
+    $hash = md5($decoded);
     $cacheFile = $COVER_CACHE . '/' . $hash . '.jpg';
     $tmpFile = $cacheFile . '.tmp';
 
@@ -266,11 +270,11 @@ function proxy_cover($url) {
     $fp = @fopen($tmpFile, 'wb');
     if (!$fp) { http_response_code(500); exit; }
 
-    $ch = curl_init(urldecode($url));
+    $ch = curl_init($decoded);
     curl_setopt_array($ch, [
         CURLOPT_FILE => $fp,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS => 3,
+        // 关掉重定向跟随：302 是 SSRF 最常用的「绕过出口」，封面直链不需要跳转
+        CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_TIMEOUT => 15,
         CURLOPT_SSL_VERIFYPEER => false,
         CURLOPT_SSL_VERIFYHOST => false,
@@ -283,6 +287,13 @@ function proxy_cover($url) {
 
     $downloaded = is_file($tmpFile) ? filesize($tmpFile) : 0;
     if ($downloaded > 100 && $code >= 200 && $code < 300) {
+        // 校验落地的是图片，防止把 HTML / 文本塞进 .jpg 文件（响应已是 image/jpeg + nosniff，
+        // 但源头堵住才干净）
+        if (!is_image_file($tmpFile)) {
+            @unlink($tmpFile);
+            http_response_code(415);
+            exit;
+        }
         @rename($tmpFile, $cacheFile);
         redirectToCache('cover/' . $hash . '.jpg');
     }
@@ -290,6 +301,68 @@ function proxy_cover($url) {
     @unlink($tmpFile);
     http_response_code(502);
     exit;
+}
+
+// ---- SSRF 防护（与 cover.php 同一套规则，额外覆盖 CGNAT 与 IP 变体）----
+
+function is_private_ip($ip) {
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+        // 10/8, 127/8, 0/8, 169.254/16, 192.168/16, 172.16/12, 100.64/10 (CGNAT)
+        return (bool)preg_match(
+            '/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|7\d|8\d|9\d|1[01]\d|12[0-7])\.)/',
+            $ip
+        );
+    }
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        $ip = strtolower($ip);
+        // ::1 回环 / 链路本地 / ULA / IPv4-mapped 私网
+        if (strpos($ip, '::1') === 0 || strpos($ip, 'fe80') === 0 || strpos($ip, 'fc') === 0 || strpos($ip, 'fd') === 0) return true;
+        if (strpos($ip, '::ffff:') === 0) {
+            $v4 = substr($ip, 7);
+            if ($v4 !== '') return is_private_ip($v4);
+        }
+        return false;
+    }
+    return true; // 非合法 IP 一律按私有拒绝，宁可误杀
+}
+
+function ssrf_safe_url($url) {
+    $u = filter_var($url, FILTER_VALIDATE_URL);
+    if (!$u) return false;
+    $scheme = strtolower(parse_url($u, PHP_URL_SCHEME) ?: '');
+    if ($scheme !== 'http' && $scheme !== 'https') return false;
+    $host = strtolower(parse_url($u, PHP_URL_HOST) ?: '');
+    if ($host === '') return false;
+
+    // 直接就是 IP：立即拒绝私网/回环
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        return !is_private_ip($host);
+    }
+    // IP 变体（127.1 / 0x7f000001 / 2130706433）——系统解析器会直译，绕 DNS
+    if (preg_match('/^(0x[0-9a-f]+|[0-9]+)$/i', $host)) {
+        $asIp = filter_var($host, FILTER_VALIDATE_IP);
+        return $asIp ? !is_private_ip($asIp) : false;
+    }
+    // 域名：解析所有 IP，任一命中私网即拒绝
+    $ips = @gethostbynamel($host);
+    if (!$ips) return false;
+    foreach ($ips as $ip) {
+        if (is_private_ip($ip)) return false;
+    }
+    return true;
+}
+
+function is_image_file($path) {
+    if (!is_file($path)) return false;
+    if (function_exists('finfo_open')) {
+        $fi = finfo_open(FILEINFO_MIME_TYPE);
+        if ($fi) {
+            $head = @file_get_contents($path, false, null, 0, 512);
+            $mime = finfo_buffer($fi, $head);
+            return (bool)preg_match('#^image/#', $mime);
+        }
+    }
+    return true; // 无 finfo 时放行，交给 nosniff 兜底
 }
 
 /**

@@ -158,7 +158,7 @@
 
   // 单一版本号来源：侧栏、设置页、更新公告都读它。
   // 每次发版改这里 + index.html 的缓存戳。
-  const VERSION = "2.9.1";
+  const VERSION = "2.9.2";
 
   function read(key, fallback) {
     try {
@@ -686,6 +686,9 @@
       const p = isInternalId ? { id: parseInt(idOrUid, 10) } : { uid: String(idOrUid) };
       return api("social.php", Object.assign({ action: "addFriend" }, p));
     },
+    async acceptFriend(id) { return api("social.php", { action: "acceptFriend", id: parseInt(id, 10) }); },
+    async rejectFriend(id) { return api("social.php", { action: "rejectFriend", id: parseInt(id, 10) }); },
+    async listRequests() { return api("social.php", { action: "listRequests" }); },
     async removeFriend(id) { return api("social.php", { action: "removeFriend", id: parseInt(id, 10) }); },
     async listFriends() { return api("social.php", { action: "listFriends" }); },
     async listOnline() { return api("social.php", { action: "listOnline" }); },

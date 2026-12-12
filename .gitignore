@@ -15,7 +15,8 @@ android/
 www/
 __pycache__/
 backups/
-api/cache/
+api/cache/*
+!api/cache/.htaccess
 
 # ===== 编辑器 / 工具 =====
 .codebuddy/

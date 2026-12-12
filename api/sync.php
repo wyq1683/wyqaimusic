@@ -160,13 +160,36 @@ function handleSave($uid) {
             $insHis->execute([$uid, $h['id'], $weight, $last]);
         }
 
-        // 写入个人资料（只更新允许的字段）
+        // 写入个人资料（只更新允许的字段，且做与 auth.php 一致的取值校验，
+        // 否则 privacy=9 等越界值可经此写入，与 updateProfile 的校验脱节）
         if (is_array($profile)) {
-            $allowed = ['nickname', 'avatar', 'gender', 'age', 'hobby', 'signature', 'region', 'privacy', 'interests'];
             $sets = []; $vals = [];
-            foreach ($allowed as $k) {
-                if (array_key_exists($k, $profile)) { $sets[] = "`$k` = ?"; $vals[] = $profile[$k]; }
+            $str = function ($v, $max) { $s = trim((string)$v); return mb_substr($s, 0, $max); };
+            if (array_key_exists('nickname', $profile))   { $sets[] = '`nickname` = ?'; $vals[] = $str($profile['nickname'], 32); }
+            if (array_key_exists('avatar', $profile))     { $sets[] = '`avatar` = ?'; $vals[] = $str($profile['avatar'], 512); }
+            if (array_key_exists('gender', $profile)) {
+                $g = trim((string)$profile['gender']);
+                if (!in_array($g, ['male', 'female', 'secret', ''], true)) $g = '';
+                $sets[] = '`gender` = ?'; $vals[] = $g;
             }
+            if (array_key_exists('age', $profile)) {
+                $a = $profile['age'];
+                if ($a === null || $a === '') { $sets[] = '`age` = NULL'; }
+                else {
+                    $n = intval($a);
+                    if ($n < 1 || $n > 150) { $sets[] = '`age` = NULL'; }
+                    else { $sets[] = '`age` = ?'; $vals[] = $n; }
+                }
+            }
+            if (array_key_exists('hobby', $profile))      { $sets[] = '`hobby` = ?'; $vals[] = $str($profile['hobby'], 255); }
+            if (array_key_exists('signature', $profile))  { $sets[] = '`signature` = ?'; $vals[] = $str($profile['signature'], 200); }
+            if (array_key_exists('region', $profile))     { $sets[] = '`region` = ?'; $vals[] = $str($profile['region'], 64); }
+            if (array_key_exists('privacy', $profile)) {
+                $p = intval($profile['privacy']);
+                if (!in_array($p, [0, 1, 2], true)) $p = 0;
+                $sets[] = '`privacy` = ?'; $vals[] = $p;
+            }
+            if (array_key_exists('interests', $profile))  { $sets[] = '`interests` = ?'; $vals[] = $str($profile['interests'], 255); }
             if ($sets) { $vals[] = $uid; $pdo->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($vals); }
         }
 
@@ -184,6 +207,8 @@ function handleSave($uid) {
         respond(['ok' => true]);
     } catch (Exception $e) {
         $pdo->rollBack();
-        respond(['ok' => false, 'error' => '同步失败：' . $e->getMessage()], 500);
+        // 不把异常原文回显给前端：$e->getMessage() 会泄露表名/列名等数据库结构信息
+        @error_log('Wave sync save failed: ' . $e->getMessage());
+        respond(['ok' => false, 'error' => '同步失败，请稍后重试'], 500);
     }
 }

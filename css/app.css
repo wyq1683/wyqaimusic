@@ -1596,6 +1596,8 @@ textarea.field-input { height: auto; padding: 10px 13px; resize: vertical; }
   display: grid;
   place-items: center;
 }
+/* 无未读时隐藏角标：上面的 display:grid 会覆盖浏览器对 [hidden] 的默认处理 */
+.stab .stab-badge[hidden] { display: none; }
 .user-row {
   display: flex;
   align-items: center;

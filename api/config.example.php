@@ -84,7 +84,9 @@ function authUser() {
     $token = getToken();
     if (!$token) return null;
     $pdo = db();
-    $stmt = $pdo->prepare('SELECT id, username FROM users WHERE token = ?');
+    // BINARY：大小写敏感比对（token 列是 utf8mb4_unicode_ci，否则大写形式也能通过）
+    // token_expires：30 天滑动过期；NULL 兜底存量 token，用户下次登录后即带过期时间
+    $stmt = $pdo->prepare('SELECT id, username FROM users WHERE BINARY token = ? AND (token_expires IS NULL OR token_expires > NOW())');
     $stmt->execute([$token]);
     return $stmt->fetch() ?: null;
 }

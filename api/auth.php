@@ -58,6 +58,7 @@ function ensureProfileColumns() {
         'privacy'   => 'TINYINT UNSIGNED DEFAULT 0',
         'interests' => 'VARCHAR(255) DEFAULT NULL',
         'vip'       => 'TINYINT UNSIGNED DEFAULT 0',
+        'token_expires' => 'DATETIME DEFAULT NULL',
     ];
     foreach ($defs as $name => $def) {
         if (!in_array($name, $cols, true)) {
@@ -106,7 +107,7 @@ function handleRegister() {
     $token = bin2hex(random_bytes(32));
 
     try {
-        $stmt = $pdo->prepare('INSERT INTO users (username, password_hash, email, token) VALUES (?, ?, ?, ?)');
+        $stmt = $pdo->prepare('INSERT INTO users (username, password_hash, email, token, token_expires) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL 30 DAY))');
         $stmt->execute([$username, $hash, $email, $token]);
         // 生成 8 位 UID（10000000 + 自增 id）
         $newId = (int)$pdo->lastInsertId();
@@ -132,7 +133,7 @@ function handleLoginStep1() {
     $password = $body['password'] ?? '';
 
     if (too_many_fails($username)) {
-        respond(['ok' => false, 'error' => '该账号尝试次数过多，请 15 分钟后再试'], 429);
+        respond(['ok' => false, 'error' => '该账号尝试次数过多，请 5 分钟后再试'], 429);
     }
 
     $pdo = db();
@@ -176,6 +177,8 @@ function handleLoginStep1() {
 // ---- 登录第二步：验证验证码 ----
 function handleLoginStep2() {
     enforce_same_origin();
+    rate_limited('verifyip:' . client_ip(), 30, 300); // 单 IP 5 分钟 30 次，防在线爆破
+
     $body = readBody();
     $userId = intval($body['userId'] ?? 0);
     $code = trim($body['code'] ?? '');
@@ -184,30 +187,49 @@ function handleLoginStep2() {
         respond(['ok' => false, 'error' => '验证码格式不正确'], 400);
     }
 
+    // 验证码失败计数：同一 userId 失败 5 次即作废当前验证码（配合 verifyip 限流双重防线）
+    $failFile = rl_cache_dir() . '/vfail_' . md5('v:' . $userId) . '.json';
+    $fails = 0;
+    if (is_file($failFile)) {
+        $fd = @json_decode(@file_get_contents($failFile), true);
+        if (is_array($fd) && (time() - (int)($fd['start'] ?? 0)) < 300) $fails = (int)($fd['count'] ?? 0);
+    }
+    if ($fails >= 5) {
+        $pdo = db();
+        $pdo->prepare('DELETE FROM verify_codes WHERE user_id = ?')->execute([$userId]);
+        @unlink($failFile);
+        respond(['ok' => false, 'error' => '验证码已失效，请重新获取'], 429);
+    }
+
     $pdo = db();
     $stmt = $pdo->prepare('SELECT id, username FROM users WHERE id = ?');
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
-    if (!$user) respond(['ok' => false, 'error' => '用户不存在'], 404);
+    // 消除 404/401 差分：用户不存在也返回「验证码错误」，不暴露自增 ID 是否存在
+    if (!$user) {
+        respond(['ok' => false, 'error' => '验证码错误'], 401);
+    }
 
-    // 验证码校验
     $vstmt = $pdo->prepare('SELECT code, expires_at FROM verify_codes WHERE user_id = ? ORDER BY id DESC LIMIT 1');
     $vstmt->execute([$userId]);
     $record = $vstmt->fetch();
 
-    if (!$record || $record['code'] !== $code) {
+    if (!$record || !hash_equals((string)$record['code'], $code)) {
+        $now = time();
+        @file_put_contents($failFile, json_encode(['start' => $now, 'count' => $fails + 1]), LOCK_EX);
         respond(['ok' => false, 'error' => '验证码错误'], 401);
     }
     if (strtotime($record['expires_at']) < time()) {
         respond(['ok' => false, 'error' => '验证码已过期，请重新获取'], 401);
     }
 
+    @unlink($failFile);
     // 清除已使用的验证码
     $pdo->prepare('DELETE FROM verify_codes WHERE user_id = ?')->execute([$userId]);
 
-    // 签发 token
+    // 签发 token（30 天滑动过期）
     $token = bin2hex(random_bytes(32));
-    $pdo->prepare('UPDATE users SET token = ? WHERE id = ?')->execute([$token, $userId]);
+    $pdo->prepare('UPDATE users SET token = ?, token_expires = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = ?')->execute([$token, $userId]);
 
     respond(['ok' => true, 'token' => $token, 'username' => $user['username']]);
 }

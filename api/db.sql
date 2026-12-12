@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `password_hash` VARCHAR(255) NOT NULL,
   `email` VARCHAR(128) DEFAULT NULL,
   `token` VARCHAR(64) DEFAULT NULL,
+  `token_expires` DATETIME DEFAULT NULL,
   `uid` BIGINT UNSIGNED DEFAULT NULL,
   `nickname` VARCHAR(32) DEFAULT NULL,
   `avatar` VARCHAR(512) DEFAULT NULL,
@@ -82,11 +83,12 @@ CREATE TABLE IF NOT EXISTS `history` (
   KEY `idx_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 好友关系表（双向，添加时插两条）
+-- 好友关系表（申请-确认：pending 单向申请，accepted 双向好友）
 CREATE TABLE IF NOT EXISTS `friends` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id` INT UNSIGNED NOT NULL,
   `friend_id` INT UNSIGNED NOT NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'accepted',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_friend` (`user_id`, `friend_id`),

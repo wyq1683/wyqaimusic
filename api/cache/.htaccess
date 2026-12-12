@@ -1,0 +1,8 @@
+# 缓存目录访问控制（Wave 音乐播放器）
+# 背景：audius 的音频/封面缓存通过 302 重定向到本目录的 .mp3 / .jpg，
+# 必须保持静态可读；但搜索结果的 .json 缓存与下载中的 .tmp 文件不得被外部直接读取。
+Options -Indexes
+
+<FilesMatch "\.(json|tmp)$">
+    Require all denied
+</FilesMatch>
